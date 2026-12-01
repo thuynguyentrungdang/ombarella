@@ -155,6 +155,18 @@ namespace ombarella
             if (_role == RaidRole.Host || _role == RaidRole.Headless) { var tick = OmbarellaApi.HostTick; if (tick != null) tick(now); }
             if (_role == RaidRole.Headless || !_canRender) return;
 
+            // AbstractGame.InRaid is a type check, true for the whole loading screen. Rendering a second camera there (world half
+            // built, other mods creating GPU resources) is useless (no bots, player not playable) and the previous session's
+            // log ended in a D3D11 device-removed error inside that window. Meter only while the game reports Started
+            // (set by BaseLocalGame / Fika Host+ClientGameController); Stopping at extract pauses it too.
+            if (!GameStarted()) { _startLogged = false; return; }
+            if (!_startLogged)
+            {
+                _startLogged = true;
+                _meter.Breadcrumbs = BreadcrumbRenders;
+                Log.LogInfo("game started: metering enabled (first " + BreadcrumbRenders + " renders get begin/end log lines)");
+            }
+
             if (_player == null) BindPlayer();
             if (_player == null) return;
 
@@ -195,8 +207,18 @@ namespace ombarella
             Log.LogInfo("[probe] IsInRaid=false: game " + sig);
         }
 
+        const int BreadcrumbRenders = 3;
+        bool _startLogged;
+
+        static bool GameStarted()
+        {
+            AbstractGame game = Singleton<AbstractGame>.Instantiated ? Singleton<AbstractGame>.Instance : null;
+            return game != null && game.Status == GameStatus.Started;
+        }
+
         void StartRaid()
         {
+            _startLogged = false;
             _inRaid = true;
             _role = OmbarellaApi.ResolveRole();
             _canRender = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
@@ -212,7 +234,7 @@ namespace ombarella
             Meters.Registry.Clear();
             Meters.LocalRaw = 1f;
             OmbarellaApi.FireRaidReset();
-            if (_role != RaidRole.Headless && _canRender) _meter.EnsureResources();
+            // RT/camera are created lazily by the first Sample (after GameStarted), not here: this runs during the loading screen.
             Log.LogInfo("raid start, role " + _role + (_canRender ? "" : ", no GPU: sampling off") +
                         (_role != RaidRole.Headless && _canRender ? ", " + _meter.DescribeLightMatch() : ""));
         }

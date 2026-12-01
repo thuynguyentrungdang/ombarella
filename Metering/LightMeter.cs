@@ -31,6 +31,8 @@ namespace ombarella
         ScoreSettings _pendingSettings;
 
         public RenderTexture Texture { get { return _rt; } }
+        /// <summary>Renders left that log a begin/end line (hang forensics: a begin with no end in the log = hung inside Render).</summary>
+        public int Breadcrumbs;
         public bool HasValue { get; private set; }
         /// <summary>Rolling average of raw score, 0.01..1.</summary>
         public float Average { get; private set; }
@@ -101,7 +103,7 @@ namespace ombarella
 
         public void ResetStats() { StatSamples = 0; StatTotalMs = 0; StatMaxMs = 0; StatPosMs = 0; StatSetMs = 0; StatRenderMs = 0; StatMaxRenderMs = 0; StatColdMs = 0; StatColdN = 0; StatSlow = 0; StatAmbientMs = 0; StatReqMs = 0; StatAcceptMs = 0; StatAccepts = 0; _renderers.ResetStats(); _sky.ResetStats(); }
 
-        public void ReleaseTarget() { _renderers.Clear(); _lightMatch.Release(); }
+        public void ReleaseTarget() { _renderers.Clear(); _sky.Reset(); _lightMatch.Release(); }
 
         readonly LightMatch _lightMatch = new LightMatch();
 
@@ -224,12 +226,15 @@ namespace ombarella
             float prevShadowDist = QualitySettings.shadowDistance;
             if (prevShadowDist > _cam.farClipPlane) QualitySettings.shadowDistance = _cam.farClipPlane;
             LastRenderShadowDist = QualitySettings.shadowDistance;
+            bool crumb = Breadcrumbs > 0;
+            if (crumb) { Breadcrumbs--; Plugin.Log.LogInfo("[render] begin, frame " + Time.frameCount + ", rt " + _texSize + "px"); }
             try
             {
                 _cam.Render();
                 if (OmbarellaConfig.DumpRenderTexture.Value) DumpVariants();
             }
             finally { QualitySettings.shadowDistance = prevShadowDist; _sky.Restore(); _renderers.Restore(); }
+            if (crumb) Plugin.Log.LogInfo("[render] end, " + (_watch.Elapsed.TotalMilliseconds - t1).ToString("F2") + " ms");
             double t2 = _watch.Elapsed.TotalMilliseconds;
             StatPosMs += t0; StatSetMs += t1 - t0; StatRenderMs += t2 - t1;
             if (t2 - t1 > StatMaxRenderMs) StatMaxRenderMs = t2 - t1;

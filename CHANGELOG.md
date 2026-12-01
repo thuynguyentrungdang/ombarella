@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Meter no longer renders during the loading screen: sampling and RT/camera creation wait for the game to report Started (solo, Fika host, Fika client). Pauses again while the raid stops. Hang-hunt change, not game-tested.
+- Hang forensics: first 3 renders per raid log `[render] begin` / `[render] end` lines.
+- Sky decal scan: unsorted renderer lookup, shader-name verdict cached per shader, rescans sliced (0.5 ms per sample), state reset at raid end. First scan of a raid stays synchronous. Targets a 116-130 ms hitch seen in ModProfiler; not game-tested, not re-measured.
+
 ## [v3.0.0]
 
 - Aim handicap fade-out score slider: penalty fades from full at score 0.1 to none at the chosen score.

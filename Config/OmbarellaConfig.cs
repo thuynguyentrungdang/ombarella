@@ -8,7 +8,7 @@ namespace ombarella
     public static class OmbarellaConfig
     {
         public static ConfigEntry<bool> MasterSwitch, MeterViz, OnDemandSampling;
-        public static ConfigEntry<float> MeterAttenuationCoef, SamplesPerSec, MeterAverageSamples, AimNerf, AimRampStart, CamoStrength, CamoCenterSize;
+        public static ConfigEntry<float> MeterAttenuationCoef, SamplesPerSec, MeterAverageSamples, AimNerf, AimRampStart, CamoStrength, CamoSensitivity;
         public static ConfigEntry<float> CameraFOV, Exposure, RenderTextureResolution, VisionCurveExponent, VisionRampNear, VisionRampFar;
         public static ConfigEntry<bool> UseAsyncGPUReadback, IgnoreTransparentPixels, ExcludeSky, UseEftAmbient;
         public static ConfigEntry<float> RedLumaMulti, GreenLumaMulti, BlueLumaMulti;
@@ -51,8 +51,8 @@ namespace ombarella
             VisionRampNear = F(c, 5f, "b - Main Settings", "6-Darkness effect starts (m)", "Bots closer than this ignore the light meter. In Fika the host/headless value applies.", 0f, 100f);
             VisionRampFar = F(c, 30f, "b - Main Settings", "7-Darkness full effect (m)", "Bots this far or farther get the full light meter effect; fades in linearly from the start distance.", 1f, 200f);
             AimRampStart = F(c, 1f, "b - Main Settings", "8-Aim handicap fade-out score", "Bot aim handicap is full at light score 0.1 or lower and fades out linearly up to this score; bots above it keep full accuracy. 0.5 = no handicap above score 0.5; 1 = fade across the whole range. Guess default. In Fika the host/headless value applies.", 0.11f, 1f);
-            CamoStrength = F(c, 0.3f, "b - Main Settings", "9-Camouflage strength", "Rough camouflage: clothing/gear whose average color matches your surroundings makes you up to this fraction harder to see (0 = off, no extra render). Compares mean color only, not pattern.", 0f, 1f);
-            CamoCenterSize = F(c, 0.4f, "b - Main Settings", "10-Camouflage center size", "Camouflage reads the middle square of the meter frame as you and the outer ring as your surroundings. Width of that square as a fraction of the frame. Raise it if the frame is zoomed out on you, lower it if background leaks into the middle. Tune together with camera FOV and orbit radius.", 0.1f, 0.9f);
+            CamoStrength = F(c, 0.5f, "b - Main Settings", "9-Camouflage strength", "Rough camouflage: when your torso color matches the ring around your outline in the meter view, you are up to this fraction harder to see (0 = off, no extra render). Compares mean color relative to brightness, not pattern.", 0f, 1f);
+            CamoSensitivity = F(c, 1f, "b - Main Settings", "9b-Camouflage color gap", "How different your torso color must be from the ring (relative to brightness) to count as ~90% standing out. Lower = even a small color difference reads as contrast (camo hard to earn); higher = only a big difference does (camo easier to earn). Watch 'camo contrast' in the debug line.", 0.05f, 3f);
 
             CameraFOV = F(c, 30f, "c - Advanced Settings", "CameraFOV", "Size of light camera FOV", 10f, 170f);
             UseEftAmbient = B(c, true, "c - Advanced Settings", "Use EFT sky ambient", "Attaches EFT's own ambient-light pass to the light camera. Without it only lamps light the frame and outdoor daylight reads near zero. Turn off if it causes rendering problems.");

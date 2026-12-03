@@ -134,6 +134,45 @@ namespace ombarella
             _applied = false;
         }
 
+        /// <summary>
+        /// Player outline in cam viewport 0..1 (x0,y0 bottom-left): body box = union of skinned renderer bounds, outer box = all drawn
+        /// mesh renderers (weapon, gear), 8 corners projected each. Hidden (forceRenderingOff) renderers skipped. No allocation. False when nothing is in front of the camera.
+        /// </summary>
+        public bool TryProjectBounds(Camera cam, out float x0, out float y0, out float x1, out float y1,
+            out float ex0, out float ey0, out float ex1, out float ey1)
+        {
+            x0 = y0 = ex0 = ey0 = float.MaxValue; x1 = y1 = ex1 = ey1 = float.MinValue;
+            bool body = false, drawn = false;
+            // Call right after Render, before Restore: forceRenderingOff then marks what the meter really hid (optics).
+            for (int i = 0; i < _all.Length; i++)
+            {
+                Renderer r = _all[i];
+                if (r == null || !r.enabled || r.forceRenderingOff || !r.gameObject.activeInHierarchy) continue;
+                if (r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue; // not drawn into the meter frame
+                bool sk = _skinned[i] != null;
+                if (!sk && !(r is MeshRenderer)) continue; // particles, lines, trails are not the player's silhouette
+                Bounds b = r.bounds;
+                Vector3 c = b.center, e = b.extents;
+                for (int k = 0; k < 8; k++)
+                {
+                    Vector3 p = new Vector3(c.x + ((k & 1) == 0 ? -e.x : e.x), c.y + ((k & 2) == 0 ? -e.y : e.y), c.z + ((k & 4) == 0 ? -e.z : e.z));
+                    Vector3 v = cam.WorldToViewportPoint(p);
+                    // corner behind the camera or non-finite: the projected box would be partial, so no box (camo skips this sample)
+                    if (v.z <= 0f || float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsInfinity(v.x) || float.IsInfinity(v.y)) return false;
+                    if (v.x < ex0) ex0 = v.x; if (v.x > ex1) ex1 = v.x;
+                    if (v.y < ey0) ey0 = v.y; if (v.y > ey1) ey1 = v.y;
+                    drawn = true;
+                    if (!sk) continue;
+                    if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
+                    if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
+                    body = true;
+                }
+            }
+            if (!drawn) return false;
+            if (!body) { x0 = ex0; y0 = ey0; x1 = ex1; y1 = ey1; } // no skinned body: whole silhouette
+            return true;
+        }
+
         public void Clear()
         {
             Restore();

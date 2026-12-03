@@ -19,7 +19,11 @@ namespace ombarella
         readonly MeterAverager _averager = new MeterAverager();
         readonly PlayerRendererSet _renderers = new PlayerRendererSet();
         readonly SkyHider _sky = new SkyHider();
-        readonly Action<AsyncGPUReadbackRequest> _onReadback;
+        // one prebuilt callback per slot (no per-request allocation); a callback whose slot is not the active one belongs to a
+        // request cancelled by reset/release and is ignored. Needs 8 requests in flight to alias, which _pending prevents.
+        const int Slots = 8;
+        readonly Action<AsyncGPUReadbackRequest>[] _slotCallbacks = new Action<AsyncGPUReadbackRequest>[Slots];
+        int _activeSlot;
         readonly Stopwatch _watch = new Stopwatch();
 
         Camera _cam;
@@ -30,8 +34,11 @@ namespace ombarella
         bool _disposed;
         ScoreSettings _pendingSettings;
 
-        // camouflage: same single render; centre square = player, outer ring = background (camera aims at the player)
-        float _pendingCamo, _pendingCamoCenter;
+        // camouflage: same single render; torso core of the projected player outline vs a ring just outside it
+        float _pendingCamo;
+        bool _boxOk;
+        bool _pendingBoxOk;
+        float _bx0, _by0, _bx1, _by1, _ex0, _ey0, _ex1, _ey1;
 
         public RenderTexture Texture { get { return _rt; } }
         /// <summary>Renders left that log a begin/end line (hang forensics: a begin with no end in the log = hung inside Render).</summary>
@@ -77,7 +84,7 @@ namespace ombarella
         {
             _host = host;
             Average = 1f;
-            _onReadback = OnReadback;
+            for (int i = 0; i < Slots; i++) { int slot = i; _slotCallbacks[i] = req => OnReadback(slot, req); }
         }
 
         bool _suspended;
@@ -236,6 +243,7 @@ namespace ombarella
             try
             {
                 _cam.Render();
+                _boxOk = OmbarellaConfig.CamoStrength.Value > 0f && _renderers.TryProjectBounds(_cam, out _bx0, out _by0, out _bx1, out _by1, out _ex0, out _ey0, out _ex1, out _ey1);
                 if (OmbarellaConfig.DumpRenderTexture.Value) DumpVariants();
             }
             finally { QualitySettings.shadowDistance = prevShadowDist; _sky.Restore(); _renderers.Restore(); }
@@ -251,12 +259,13 @@ namespace ombarella
             _pendingSettings = CaptureSettings();
             _pendingSettings.Width = _texSize;
             _pendingCamo = OmbarellaConfig.CamoStrength.Value;
-            _pendingCamoCenter = OmbarellaConfig.CamoCenterSize.Value;
+            _pendingBoxOk = _pendingCamo > 0f && _boxOk;
             if (OmbarellaConfig.UseAsyncGPUReadback.Value && SystemInfo.supportsAsyncGPUReadback)
             {
                 _pending = true;
                 double tr = _watch.Elapsed.TotalMilliseconds;
-                AsyncGPUReadback.Request(_rt, 0, TextureFormat.RGBA32, _onReadback);
+                _activeSlot = (_activeSlot + 1) % Slots;
+                AsyncGPUReadback.Request(_rt, 0, TextureFormat.RGBA32, _slotCallbacks[_activeSlot]);
                 StatReqMs += _watch.Elapsed.TotalMilliseconds - tr;
                 _watch.Stop();
             }
@@ -320,9 +329,10 @@ namespace ombarella
             };
         }
 
-        void OnReadback(AsyncGPUReadbackRequest request)
+        void OnReadback(int slot, AsyncGPUReadbackRequest request)
         {
-            if (_disposed || !_pending) return;
+            if (_disposed || !_pending || slot != _activeSlot) return; // else: request cancelled by reset/release
+
             _pending = false;
             if (_suspended) return; // frame was rendered before the light came on
             if (request.hasError) return;
@@ -616,10 +626,11 @@ namespace ombarella
             float score, luma, cd;
             if (!ScoreCalculator.TryCalculate(rgba, _pendingSettings, out score, out luma, out cd)) return;
             LastCamo = 1f;
-            if (_pendingCamo > 0f)
+            if (_pendingBoxOk)
             {
                 float contrast;
-                if (CamoCalculator.TryContrast(rgba, _texSize, _pendingCamoCenter, out contrast))
+                CamoCalculator.VisibleDistance = OmbarellaConfig.CamoSensitivity.Value;
+                if (CamoCalculator.TryContrast(raw, _texSize, _bx0, _by0, _bx1, _by1, _ex0, _ey0, _ex1, _ey1, Exposure.GainFromEv(OmbarellaConfig.Exposure.Value), out contrast))
                 {
                     LastCamo = contrast;
                     score = CamoCalculator.ApplyToScore(score, contrast, _pendingCamo);

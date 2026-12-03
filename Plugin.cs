@@ -464,7 +464,7 @@ namespace ombarella
 
         string DebugString()
         {
-            return string.Format("score {0:F3}, luma {1:F3}, color depth {2:F3}, role {3}", _meter.LastScore, _meter.LastLuma, _meter.LastColorDepth, _role);
+            return string.Format("score {0:F3}, luma {1:F3}, color depth {2:F3}, camo contrast {4:F2}, role {3}", _meter.LastScore, _meter.LastLuma, _meter.LastColorDepth, _role, _meter.LastCamo);
         }
     }
 }

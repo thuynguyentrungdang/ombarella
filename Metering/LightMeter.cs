@@ -30,6 +30,9 @@ namespace ombarella
         bool _disposed;
         ScoreSettings _pendingSettings;
 
+        // camouflage: same single render; centre square = player, outer ring = background (camera aims at the player)
+        float _pendingCamo, _pendingCamoCenter;
+
         public RenderTexture Texture { get { return _rt; } }
         /// <summary>Renders left that log a begin/end line (hang forensics: a begin with no end in the log = hung inside Render).</summary>
         public int Breadcrumbs;
@@ -39,6 +42,8 @@ namespace ombarella
         public float LastLuma { get; private set; }
         public float LastColorDepth { get; private set; }
         public float LastScore { get; private set; }
+        /// <summary>Last player-vs-background contrast, 0 = blends in, 1 = stands out. 1 when camo is off or not measurable.</summary>
+        public float LastCamo { get; private set; }
 
         // perf counters (debug)
         public double LastMs;
@@ -245,6 +250,8 @@ namespace ombarella
 
             _pendingSettings = CaptureSettings();
             _pendingSettings.Width = _texSize;
+            _pendingCamo = OmbarellaConfig.CamoStrength.Value;
+            _pendingCamoCenter = OmbarellaConfig.CamoCenterSize.Value;
             if (OmbarellaConfig.UseAsyncGPUReadback.Value && SystemInfo.supportsAsyncGPUReadback)
             {
                 _pending = true;
@@ -324,16 +331,21 @@ namespace ombarella
 
         void ReadBlocking()
         {
+            ReadTex(_rt);
+            Accept(_readTex.GetRawTextureData<byte>().AsReadOnlySpan());
+        }
+
+        void ReadTex(RenderTexture rt)
+        {
             if (_readTex == null || _readTex.width != _texSize)
             {
                 if (_readTex != null) UnityEngine.Object.Destroy(_readTex);
                 _readTex = new Texture2D(_texSize, _texSize, TextureFormat.RGBA32, false);
             }
             RenderTexture prev = RenderTexture.active;
-            RenderTexture.active = _rt;
+            RenderTexture.active = rt;
             _readTex.ReadPixels(new Rect(0, 0, _texSize, _texSize), 0, 0, false);
             RenderTexture.active = prev;
-            Accept(_readTex.GetRawTextureData<byte>().AsReadOnlySpan());
         }
 
         /// <summary>
@@ -603,6 +615,16 @@ namespace ombarella
             if (OmbarellaConfig.ShowRenderTexturePreview.Value) UpdatePreview(rgba);
             float score, luma, cd;
             if (!ScoreCalculator.TryCalculate(rgba, _pendingSettings, out score, out luma, out cd)) return;
+            LastCamo = 1f;
+            if (_pendingCamo > 0f)
+            {
+                float contrast;
+                if (CamoCalculator.TryContrast(rgba, _texSize, _pendingCamoCenter, out contrast))
+                {
+                    LastCamo = contrast;
+                    score = CamoCalculator.ApplyToScore(score, contrast, _pendingCamo);
+                }
+            }
             LastScore = score; LastLuma = luma; LastColorDepth = cd;
             float mean;
             int window = Mathf.RoundToInt(OmbarellaConfig.MeterAverageSamples.Value);
